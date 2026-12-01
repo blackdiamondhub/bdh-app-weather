@@ -32,7 +32,7 @@ Preview a background with `?wx=` (`sun`, `stars`, `partly`, `clouds`, `fog`, `dr
 ## Assistant tools
 
 The hub's assistant (e.g. the voice app) can look up the weather through two read-only tools,
-offered in every mode (guest, dashboard and owner) and only while the hub has a location. The hub
+offered to both roles (guest and admin) and only while the hub has a location. The hub
 only offers them when `weather` is in its `assistant_apps` setting (Settings > Location > Assistant).
 
 | Tool | Params | Answers |
