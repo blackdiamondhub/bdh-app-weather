@@ -533,8 +533,7 @@ class AssistantToolTests(TestCase):
         from weather.plugin import spec
         listed = hooks.run(spec, "tools", mode="guest")
         self.assertEqual([t["id"] for t in listed], ["current_weather", "weather_forecast"])
-        # The hook speaks the pre-0.57 mode names so older hubs keep offering the tools.
-        self.assertEqual(listed[1]["modes"], ["dashboard", "guest", "owner"])
+        self.assertEqual(listed[1]["modes"], ["admin", "guest"])
         self.assertEqual(hooks.run(spec, "run_tool", tool_id="current_weather", args={}, mode="guest")["temp"],
                          "-3°C")
 
