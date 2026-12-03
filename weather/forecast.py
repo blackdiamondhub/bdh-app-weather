@@ -1,5 +1,6 @@
 """Current conditions, 24-hour and 7-day forecast and air quality from Open-Meteo (no API key)."""
 import logging
+from concurrent.futures import ThreadPoolExecutor
 
 import requests
 from django.core.cache import cache
@@ -133,6 +134,9 @@ def get_weather():
     key = f"weather:{lat},{lon}"
     data = cache.get(key)
     if data is None:
+        pool = ThreadPoolExecutor(1)
+        aqi = pool.submit(_air_quality, lat, lon)  # alongside the forecast
+        pool.shutdown(wait=False)
         try:
             response = requests.get(FORECAST_URL, params={
                 "latitude": lat, "longitude": lon, "timezone": "auto", "forecast_days": 7,
@@ -143,6 +147,6 @@ def get_weather():
         except Exception:
             log.exception("Open-Meteo forecast unavailable")
             return None
-        data = {"forecast": forecast, "aqi": _air_quality(lat, lon)}
+        data = {"forecast": forecast, "aqi": aqi.result()}
         cache.set(key, data, CACHE_TTL)
     return data
