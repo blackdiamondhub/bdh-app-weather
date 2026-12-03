@@ -1,3 +1,4 @@
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
 from django.shortcuts import render
@@ -267,10 +268,18 @@ def build_context(data, units, now=None, alerts=()):
     return context
 
 
+def fetch_both(now):
+    """(forecast data, alerts), fetched at the same time: after a wake neither is cached."""
+    with ThreadPoolExecutor(1) as pool:
+        alerts = pool.submit(get_alerts, now)
+        return get_weather(), alerts.result()
+
+
 def weather(request):
     units = request.GET.get("units") or default_units()
     now = utc_now()
-    context = build_context(get_weather(), units, now, alerts=get_alerts(now))
+    data, alerts = fetch_both(now)
+    context = build_context(data, units, now, alerts=alerts)
     if request.GET.get("wx") in EFFECTS:  # preview a background
         context["wx"] = request.GET["wx"]
     return render(request, "weather/weather.html", context)

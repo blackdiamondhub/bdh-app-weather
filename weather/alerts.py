@@ -6,6 +6,7 @@ dicts (see :func:`_alert`) and cached for a few minutes.
 """
 import logging
 import re
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 
 import requests
@@ -182,12 +183,16 @@ def get_alerts(now):
     key = f"weather:alerts:{lat},{lon}"
     alerts = cache.get(key)
     if alerts is None:
-        alerts = []
-        for fetch in sources(where.country):
+        def fetch_one(fetch):
             try:
-                alerts += fetch(lat, lon, now)
+                return fetch(lat, lon, now)
             except Exception:
                 log.warning("weather alerts unavailable from %s", fetch.__name__, exc_info=True)
+                return []
+
+        fetches = sources(where.country)
+        with ThreadPoolExecutor(len(fetches)) as pool:
+            alerts = [a for found in pool.map(fetch_one, fetches) for a in found]
         cache.set(key, alerts, CACHE_TTL)
     alerts = [a for a in alerts if not a["end"] or a["end"] > now]
     return sorted(alerts, key=lambda a: -a["rank"])

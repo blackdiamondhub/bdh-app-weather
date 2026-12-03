@@ -1,5 +1,6 @@
 from datetime import date, datetime, timedelta, timezone
-from unittest.mock import patch
+import threading
+from unittest.mock import Mock, patch
 
 from django.contrib.staticfiles.testing import StaticLiveServerTestCase
 from django.core.cache import cache
@@ -337,6 +338,56 @@ class AlertParseTests(TestCase):
     def test_get_alerts_without_location(self):
         with patch("weather.alerts.hub_location", return_value=None):
             self.assertEqual(wa.get_alerts(NOW), [])
+
+
+def together(barrier, result):
+    """A stand-in fetch that only returns once all the barrier's fetches are in flight at once."""
+    def fetch(*args, **kwargs):
+        barrier.wait()
+        return result(*args, **kwargs) if callable(result) else result
+    return fetch
+
+
+def meet(n=2):
+    return threading.Barrier(n, timeout=5)
+
+
+class ParallelFetchTests(TestCase):
+    """After a wake nothing is cached, so the page's network calls must not wait on each other."""
+
+    def setUp(self):
+        cache.clear()
+
+    def test_forecast_and_air_quality(self):
+        from weather.forecast import AIR_QUALITY_URL, get_weather
+
+        def respond(url, **_):
+            body = {"current": {"us_aqi": 30}} if url == AIR_QUALITY_URL else payload()["forecast"]
+            return Mock(status_code=200, raise_for_status=lambda: None, json=lambda: body)
+
+        with patch("weather.forecast.hub_location", return_value=Location(latitude=47.6, longitude=-122.3)), \
+                patch("weather.forecast.requests.get", side_effect=together(meet(), respond)):
+            data = get_weather()
+        self.assertEqual((data["aqi"], data["forecast"]["utc_offset_seconds"]), (30, OFFSET))
+
+    def test_alert_sources(self):
+        fetch = together(meet(), lambda lat, lon, now: [alert("Wind warning")])
+        with patch("weather.alerts.hub_location", return_value=Location(latitude=49.0, longitude=-122.7)), \
+                patch("weather.alerts._fetch_eccc", fetch), patch("weather.alerts._fetch_nws", fetch):
+            self.assertEqual(len(wa.get_alerts(NOW)), 2)
+
+    def test_page_and_status(self):
+        from weather.homepage import status
+        from weather.views import fetch_both
+
+        for module in ("weather.views", "weather.homepage"):
+            both = meet()
+            with self.subTest(module), patch(f"{module}.get_weather", together(both, payload())), \
+                    patch(f"{module}.get_alerts", together(both, [])), patch("weather.homepage.utc_now", return_value=NOW):
+                if module == "weather.views":
+                    self.assertEqual(fetch_both(NOW), (payload(), []))
+                else:
+                    self.assertEqual(status().text, "7° · Overcast")
 
 
 class AlertStripTests(TestCase):
